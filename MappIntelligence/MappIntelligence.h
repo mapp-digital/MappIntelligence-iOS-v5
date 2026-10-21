@@ -218,6 +218,17 @@ MappIntelligence.shared()?.optOut(with: false, andSendCurrentData: false)
  */
 - (void)optOutAndSendCurrentData:(BOOL) value;
 
+/**
+ Sends all currently queued tracking requests immediately.
+
+ Requests are removed from the local queue only after the tracking server
+ returns a successful HTTP response.
+
+ @param completion Called once after all queued requests finish, or with the
+ first error encountered.
+ */
+- (void)sendRequestsImmediatelyWithCompletionHandler:(void (^_Nullable)(NSError * _Nullable error))completion;
+
 //testable methods
 - (void) printAllRequestFromDatabase;
 - (void) removeRequestFromDatabaseWithID: (int)ID;

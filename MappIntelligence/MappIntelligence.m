@@ -171,17 +171,9 @@ static MappIntelligenceDefaultConfig *config = nil;
     }
     _timerForSendRequests = [NSTimer scheduledTimerWithTimeInterval: [config requestsInterval] repeats:YES block:^(NSTimer * _Nonnull timer) {
         
-        BOOL isAppActive = YES;
-
-         isAppActive = [[UIApplication sharedApplication] applicationState] == UIApplicationStateActive;
+        BOOL isAppActive = [[UIApplication sharedApplication] applicationState] == UIApplicationStateActive;
         if (!isAppActive)
             return;
-        if (config.backgroundSendout == YES && !isAppActive) {
-            [self.tracker sendBatchForRequestInBackground: YES withCompletionHandler:^(NSError * _Nullable error) {
-                //error is already obtain in one level lower
-            }];
-            return;
-        }
         if ([[Reachability reachabilityForInternetConnection] currentReachabilityStatus] != NotReachable) {
             if (config.batchSupport == YES) {
                 [self.tracker sendBatchForRequestInBackground: NO withCompletionHandler:^(NSError * _Nullable error) {
@@ -194,6 +186,22 @@ static MappIntelligenceDefaultConfig *config = nil;
             }
         }
     }];
+}
+
+- (void)sendRequestsImmediatelyWithCompletionHandler:(void (^)(NSError * _Nullable))completion {
+    void (^safeCompletion)(NSError *) = completion ?: ^(NSError *error) {};
+    if (!tracker) {
+        NSError *error = [NSError errorWithDomain:@"com.mapp.intelligence"
+                                             code:-1
+                                         userInfo:@{NSLocalizedDescriptionKey: @"Mapp Intelligence must be initialized before sending requests."}];
+        safeCompletion(error);
+        return;
+    }
+    if (config.batchSupport == YES) {
+        [tracker sendBatchForRequestInBackground:NO withCompletionHandler:safeCompletion];
+    } else {
+        [tracker sendRequestFromDatabaseWithCompletionHandler:safeCompletion];
+    }
 }
 
 - (void)initWithConfiguration:(NSArray *_Nonnull)trackIDs onTrackdomain:(NSString *_Nonnull)trackDomain  {

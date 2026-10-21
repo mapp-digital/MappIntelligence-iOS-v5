@@ -179,7 +179,7 @@
     [observerMock stopMocking];
 }
 
-- (void)testDidBecomeActiveRemovesRequestsWhenBackgroundTaskInvalid {
+- (void)testDidBecomeActivePreservesRequestsWhenBackgroundTaskInvalid {
     OCMStub([self.trackerMock isBackgroundSendoutEnabled]).andReturn(YES);
     OCMStub([self.trackerMock isUserMatchingEnabled]).andReturn(NO);
 
@@ -196,7 +196,7 @@
     OCMStub([observerMock getExceptionFromFileAndSendItAsAnRequest]);
     OCMStub([observerMock checkFNS]);
 
-    OCMExpect([self.trackerMock removeAllRequestsFromDBWithCompletionHandler:[OCMArg any]]);
+    OCMReject([self.trackerMock removeAllRequestsFromDBWithCompletionHandler:[OCMArg any]]);
 
     [observerMock didBecomeActive];
 
@@ -252,6 +252,7 @@
 - (void)testWillEnterBackgroundStartsBackgroundTaskWhenEnabled {
     OCMStub([self.trackerMock isBackgroundSendoutEnabled]).andReturn(YES);
     OCMStub([self.trackerMock isItFlutter]).andReturn(NO);
+    [[MappIntelligence shared] setBatchSupportEnabled:YES];
 
     id applicationClassMock = OCMClassMock([UIApplication class]);
     self.applicationClassMock = applicationClassMock;
@@ -267,9 +268,9 @@
         })
         .andReturn(42);
 
-    OCMStub([applicationClassMock endBackgroundTask:42]);
+    OCMExpect([applicationClassMock endBackgroundTask:42]);
 
-    OCMExpect([self.trackerMock sendBatchForRequestInBackground:YES withCompletionHandler:[OCMArg any]]).andDo(^(NSInvocation *invocation){
+    OCMExpect([self.trackerMock sendBatchForRequestInBackground:NO withCompletionHandler:[OCMArg any]]).andDo(^(NSInvocation *invocation){
         void (^completion)(NSError *) = nil;
         [invocation getArgument:&completion atIndex:3];
         if (completion) {
@@ -280,10 +281,8 @@
     MIUIFlowObserver *observer = [self makeObserver];
     [observer willEnterBckground];
 
-    NSNumber *backgroundIdentifier = [[NSUserDefaults standardUserDefaults] objectForKey:@"backgroundIdentifier"];
-    XCTAssertEqualObjects(backgroundIdentifier, @42);
-    NSDate *backgroundDate = [[NSUserDefaults standardUserDefaults] objectForKey:@"Background_Time"];
-    XCTAssertNotNil(backgroundDate);
+    NSNumber *backgroundIdentifier = [observer valueForKey:@"backgroundIdentifier"];
+    XCTAssertEqual(backgroundIdentifier.unsignedLongValue, UIBackgroundTaskInvalid);
 
     if (expirationHandler) {
         expirationHandler();
@@ -348,7 +347,7 @@
     [reachabilityMock stopMocking];
 }
 
-- (void)testDidBecomeActiveRemovesRequestsAfterLongBackground {
+- (void)testDidBecomeActivePreservesRequestsAfterLongBackground {
     OCMStub([self.trackerMock isBackgroundSendoutEnabled]).andReturn(YES);
     OCMStub([self.trackerMock isUserMatchingEnabled]).andReturn(NO);
 
@@ -366,7 +365,7 @@
     OCMStub([observerMock getExceptionFromFileAndSendItAsAnRequest]);
     OCMStub([observerMock checkFNS]);
 
-    OCMExpect([self.trackerMock removeAllRequestsFromDBWithCompletionHandler:[OCMArg any]]);
+    OCMReject([self.trackerMock removeAllRequestsFromDBWithCompletionHandler:[OCMArg any]]);
 
     [observerMock didBecomeActive];
 

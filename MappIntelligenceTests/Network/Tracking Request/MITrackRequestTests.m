@@ -18,8 +18,7 @@
 
 @interface MITrackerRequest (TestAccess)
 - (NSURLRequest *)createRequest:(NSURL *)url andBody:(NSString *)body;
-- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveData:(NSData *)data;
-- (void)URLSession:(NSURLSession *)session didBecomeInvalidWithError:(NSError *)error;
+- (NSError *)errorForResponse:(NSURLResponse *)response transportError:(NSError *)transportError;
 @end
 
 static IMP MITrackerRequestSharedApplicationIMP = NULL;
@@ -200,21 +199,21 @@ static id MITrackerRequestTestApplicationInstance = nil;
     // or use a mock session if you want to validate network behavior.
 }
 
-- (void)testURLSessionDidReceiveDataEndsBackgroundTask {
-    MITrackerRequestTestApplication *testApp = [self swizzleSharedApplication];
-    [[NSUserDefaults standardUserDefaults] setInteger:42 forKey:@"backgroundIdentifier"];
-
-    [self.trackerRequest URLSession:nil dataTask:nil didReceiveData:[NSData data]];
-    XCTAssertEqual(testApp.lastEndedIdentifier, 42);
+- (void)testSuccessfulHTTPResponseHasNoError {
+    NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:[NSURL URLWithString:@"https://example.com"]
+                                                             statusCode:204
+                                                            HTTPVersion:nil
+                                                           headerFields:nil];
+    XCTAssertNil([self.trackerRequest errorForResponse:response transportError:nil]);
 }
 
-- (void)testURLSessionDidBecomeInvalidEndsBackgroundTask {
-    MITrackerRequestTestApplication *testApp = [self swizzleSharedApplication];
-    [[NSUserDefaults standardUserDefaults] setInteger:77 forKey:@"backgroundIdentifier"];
-
-    NSError *error = [NSError errorWithDomain:@"MITrackerRequestTests" code:2 userInfo:nil];
-    [self.trackerRequest URLSession:nil didBecomeInvalidWithError:error];
-    XCTAssertEqual(testApp.lastEndedIdentifier, 77);
+- (void)testHTTPErrorResponseReturnsError {
+    NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:[NSURL URLWithString:@"https://example.com"]
+                                                             statusCode:500
+                                                            HTTPVersion:nil
+                                                           headerFields:nil];
+    NSError *error = [self.trackerRequest errorForResponse:response transportError:nil];
+    XCTAssertEqual(error.code, 500);
 }
 
 #pragma mark - Swizzling

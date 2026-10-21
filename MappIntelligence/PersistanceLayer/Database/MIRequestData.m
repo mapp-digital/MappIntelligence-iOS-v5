@@ -95,25 +95,39 @@
 }
 
 - (void)sendAllRequestsWithCompletitionHandler:(void (^)(NSError* ))completionHandler {
+    dispatch_group_t group = dispatch_group_create();
+    __block NSError *firstError = nil;
+    __block NSUInteger sentRequestCount = 0;
     for (MIDBRequest* r in _requests) {
         if([[r parameters] count] == 0)
             continue;
+        sentRequestCount += 1;
+        dispatch_group_enter(group);
         MITrackerRequest *request = [MITrackerRequest shared];
         [request sendRequestWith: [r urlForBatchSupprot:NO] andCompletition:^(NSError * _Nonnull error) {
             if(error) {
                 [self->_logger logObj:error forDescription:kMappIntelligenceLogLevelDescriptionDebug];
                 [[MIDatabaseManager shared] updateStatusOfRequestWithId: (int)[r.uniqueId integerValue] andStatus:FAILED];
-                completionHandler(error);
+                @synchronized (self) {
+                    if (!firstError) {
+                        firstError = error;
+                    }
+                }
             } else {
                 //remove request from DB
                 [[MIDatabaseManager shared] deleteRequest:r.uniqueId.intValue];
-                completionHandler(nil);
             }
+            dispatch_group_leave(group);
         }];
     }
-    if (_requests.count == 0) {
+    if (sentRequestCount == 0) {
         completionHandler(nil);
-    }}
+        return;
+    }
+    dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+        completionHandler(firstError);
+    });
+}
 
 #pragma mark - Getters
 

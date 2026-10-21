@@ -146,6 +146,29 @@ static id MIMediaTrackerSharedInstanceOverride = nil;
     XCTAssertFalse([_instance enableBackgroundSendout]);
 }
 
+- (void)testSendRequestsImmediatelyUsesConfiguredSendMode {
+    id trackerMock = OCMClassMock([MIDefaultTracker class]);
+    [_instance setValue:trackerMock forKey:@"tracker"];
+    [_instance setBatchSupportEnabled:YES];
+
+    OCMExpect([trackerMock sendBatchForRequestInBackground:NO withCompletionHandler:[OCMArg any]])
+        .andDo(^(NSInvocation *invocation) {
+            void (^completion)(NSError *) = nil;
+            [invocation getArgument:&completion atIndex:3];
+            completion(nil);
+        });
+
+    XCTestExpectation *expectation = [self expectationWithDescription:@"Immediate send completes"];
+    [_instance sendRequestsImmediatelyWithCompletionHandler:^(NSError *error) {
+        XCTAssertNil(error);
+        [expectation fulfill];
+    }];
+
+    [self waitForExpectationsWithTimeout:1.0 handler:nil];
+    OCMVerifyAll(trackerMock);
+    [trackerMock stopMocking];
+}
+
 - (void)testEnableUserMatchingDoesNotEnableWhenAnonymousTracking {
     [_instance initWithConfiguration:@[@1234] onTrackdomain:_testTrackDomain];
 

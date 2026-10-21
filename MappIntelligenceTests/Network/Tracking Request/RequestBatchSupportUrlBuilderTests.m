@@ -265,7 +265,7 @@ static IMP RequestBatchOriginalBackgroundIMP = NULL;
     XCTAssertTrue([batchBodies.firstObject containsString:@"line"]);
 }
 
-- (void)testCreateBatchLargeRequestsUsesFirstChunk {
+- (void)testCreateBatchLargeRequestsCreatesAllChunks {
     NSString *domain = @"https://tracker-int-01.webtrekk.net";
     NSString *trackId = @"794940687426749";
     NSMutableArray *requests = [[NSMutableArray alloc] initWithCapacity:10001];
@@ -280,13 +280,13 @@ static IMP RequestBatchOriginalBackgroundIMP = NULL;
     MIRequestData *data = [[MIRequestData alloc] initWithRequests:requests];
     NSArray<NSString *> *batchBodies = [self.batchUrlBuilder createBatchWith:data];
 
-    XCTAssertEqual(batchBodies.count, 1);
-    NSString *body = batchBodies.firstObject;
-    XCTAssertTrue([body containsString:@"page0"]);
-    XCTAssertFalse([body containsString:@"page9999"]);
+    XCTAssertEqual(batchBodies.count, 3);
+    XCTAssertTrue([batchBodies.firstObject containsString:@"page0"]);
+    XCTAssertTrue([batchBodies[1] containsString:@"page9999"]);
+    XCTAssertTrue([batchBodies.lastObject containsString:@"page10000"]);
 }
 
-- (void)testSendBatchForRequestsBackgroundUsesBackgroundRequest {
+- (void)testSendBatchForRequestsBackgroundUsesAcknowledgedRequest {
     MITestDBManager *dbManager = [[MITestDBManager alloc] init];
     NSString *domain = @"https://tracker-int-01.webtrekk.net";
     NSString *trackId = @"794940687426749";
@@ -306,16 +306,16 @@ static IMP RequestBatchOriginalBackgroundIMP = NULL;
 
     [self swizzleTrackerMethods];
 
-    XCTestExpectation *expectation = [self expectationWithDescription:@"Handler should not be called for background"];
-    expectation.inverted = YES;
+    XCTestExpectation *expectation = [self expectationWithDescription:@"Handler called once"];
 
     [builder sendBatchForRequestsInBackground:YES withCompletition:^(NSError *error) {
         [expectation fulfill];
     }];
 
-    [self waitForExpectationsWithTimeout:0.2 handler:nil];
-    XCTAssertEqual(RequestBatchBackgroundCount, 1);
-    XCTAssertEqual(RequestBatchSendCount, 0);
+    [self waitForExpectationsWithTimeout:1.0 handler:nil];
+    XCTAssertEqual(RequestBatchBackgroundCount, 0);
+    XCTAssertEqual(RequestBatchSendCount, 1);
+    XCTAssertEqualObjects(dbManager.removedIds, (@[@1]));
 }
 
 - (void)testSendBatchForRequestsForegroundRemovesRequestsOnSuccess {
@@ -365,7 +365,7 @@ static IMP RequestBatchOriginalBackgroundIMP = NULL;
         handlerCalls += 1;
     }];
 
-    XCTAssertEqual(handlerCalls, 2);
+    XCTAssertEqual(handlerCalls, 1);
 }
 
 - (void)testSendBatchSkipsWtOnlyBody {
@@ -383,14 +383,13 @@ static IMP RequestBatchOriginalBackgroundIMP = NULL;
 
     [self swizzleTrackerMethods];
 
-    XCTestExpectation *expectation = [self expectationWithDescription:@"Handler not called for wt? body"];
-    expectation.inverted = YES;
+    XCTestExpectation *expectation = [self expectationWithDescription:@"Empty batch completes"];
 
     [builder sendBatchForRequestsInBackground:NO withCompletition:^(NSError *error) {
         [expectation fulfill];
     }];
 
-    [self waitForExpectationsWithTimeout:0.2 handler:nil];
+    [self waitForExpectationsWithTimeout:1.0 handler:nil];
     XCTAssertEqual(RequestBatchSendCount, 0);
 }
 

@@ -17,11 +17,45 @@ class ConfigViewController: UIViewController {
     @IBOutlet weak var anonymSwitch: UISwitch!
     override func viewDidLoad() {
         super.viewDidLoad()
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            title: "Send Now",
+            style: .plain,
+            target: self,
+            action: #selector(sendRequestsImmediately)
+        )
         if let anonymousTracking = MappIntelligence.shared()?.anonymousTracking, anonymousTracking == true {
             anonymSwitch.isOn = true
         }
         
         self.EverIDLabel.text = "Ever ID: " + (MappIntelligence.shared()?.getEverId() ?? "there is no EverID")
+    }
+
+    @objc private func sendRequestsImmediately() {
+        navigationItem.rightBarButtonItem?.isEnabled = false
+        MappIntelligence.shared()?.sendRequestsImmediately { [weak self] error in
+            DispatchQueue.main.async {
+                guard let self else {
+                    return
+                }
+                self.navigationItem.rightBarButtonItem?.isEnabled = true
+                let alert: UIAlertController
+                if let error {
+                    alert = UIAlertController(
+                        title: "Send Failed",
+                        message: error.localizedDescription,
+                        preferredStyle: .alert
+                    )
+                } else {
+                    alert = UIAlertController(
+                        title: "Send Complete",
+                        message: "All queued tracking requests were sent.",
+                        preferredStyle: .alert
+                    )
+                }
+                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                self.present(alert, animated: true)
+            }
+        }
     }
 
     @IBAction func optOut(_ sender: Any) {

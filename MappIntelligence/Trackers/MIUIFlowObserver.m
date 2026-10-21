@@ -29,6 +29,7 @@
 @property NSObject *applicationWillEnterForegroundObserver;
 @property NSObject *applicationWillResignActiveObserver;
 @property NSObject *applicationWillTerminataObserver;
+@property NSObject *applicationDidEnterBackgroundObserver;
 @property NSUserDefaults *sharedDefaults;
 @property NSString* TIME_WHEN_APP_ENTERS_TO_BACKGROUND;
 @property UIBackgroundTaskIdentifier backgroundIdentifier;
@@ -48,6 +49,7 @@
                                       applicationState]];
     self.TIME_WHEN_APP_ENTERS_TO_BACKGROUND = @"Background_Time";
     _sharedDefaults = [NSUserDefaults standardUserDefaults];
+    _backgroundIdentifier = UIBackgroundTaskInvalid;
     
     return self;
 }
@@ -57,6 +59,7 @@
         return;
     }
     self.isInvalidated = YES;
+    [self endBackgroundTaskIfNeeded];
     NSNotificationCenter *notificationCenter = [NSNotificationCenter defaultCenter];
     if (self.applicationDidBecomeActiveObserver) {
         [notificationCenter removeObserver:self.applicationDidBecomeActiveObserver];
@@ -73,6 +76,10 @@
     if (self.applicationWillTerminataObserver) {
         [notificationCenter removeObserver:self.applicationWillTerminataObserver];
         self.applicationWillTerminataObserver = nil;
+    }
+    if (self.applicationDidEnterBackgroundObserver) {
+        [notificationCenter removeObserver:self.applicationDidEnterBackgroundObserver];
+        self.applicationDidEnterBackgroundObserver = nil;
     }
     if (self.internetReachability) {
         [self.internetReachability stopNotifier];
@@ -161,7 +168,7 @@
         [self didBecomeActive];
     }];
     
-    [notificationCenter addObserverForName:UIApplicationWillTerminateNotification object:NULL queue:NULL usingBlock:^(NSNotification * _Nonnull notification) {
+    _applicationWillTerminataObserver = [notificationCenter addObserverForName:UIApplicationWillTerminateNotification object:NULL queue:NULL usingBlock:^(NSNotification * _Nonnull notification) {
         if (self.isInvalidated) {
             return;
         }
@@ -169,7 +176,7 @@
     }];
     
     
-    [notificationCenter addObserverForName:UIApplicationDidEnterBackgroundNotification object:NULL queue:NULL usingBlock:^(NSNotification * _Nonnull note) {
+    _applicationDidEnterBackgroundObserver = [notificationCenter addObserverForName:UIApplicationDidEnterBackgroundNotification object:NULL queue:NULL usingBlock:^(NSNotification * _Nonnull note) {
         if (self.isInvalidated) {
             return;
         }
@@ -256,36 +263,7 @@
     }
     NSSetUncaughtExceptionHandler(&onUncaughtException);
     [self getExceptionFromFileAndSendItAsAnRequest];
-    if (!_tracker.isBackgroundSendoutEnabled)
-        return;
-    self.backgroundIdentifier = (unsigned long)[[NSUserDefaults standardUserDefaults] integerForKey:@"backgroundIdentifier"];
-    if (self.backgroundIdentifier == UIBackgroundTaskInvalid) {
-        [self->_tracker removeAllRequestsFromDBWithCompletionHandler:^(NSError * _Nullable error) {
-            if (error) {
-                NSLog(@"the requests are not deleted!!!");
-            }
-        }];
-    }
-    [[UIApplication sharedApplication] endBackgroundTask: self.backgroundIdentifier];
-    self.backgroundIdentifier = UIBackgroundTaskInvalid;
-    
-    //remove all request if app is enough time in background to send all requests
-    NSDate* dateWhenAppIsBackFromBackground =  (NSDate*) [NSUserDefaults.standardUserDefaults objectForKey:self.TIME_WHEN_APP_ENTERS_TO_BACKGROUND];
-    if (dateWhenAppIsBackFromBackground) {
-        NSDateComponents *components;
-        NSInteger seconds;
-
-        components = [[NSCalendar currentCalendar] components: NSCalendarUnitSecond
-                fromDate: dateWhenAppIsBackFromBackground toDate: [NSDate date] options: 0];
-        seconds = [components second];
-        if (seconds > 30) {
-            [self->_tracker removeAllRequestsFromDBWithCompletionHandler:^(NSError * _Nullable error) {
-                if (error) {
-                    NSLog(@"the requests are not deleted!!!");
-                }
-            }];
-        }
-    }
+    [self endBackgroundTaskIfNeeded];
     [self checkFNS];
     
     
@@ -326,29 +304,38 @@
        [[NSUserDefaults standardUserDefaults] setObject: number forKey:@"FirstOpen"];
        [[NSUserDefaults standardUserDefaults] synchronize];
     }
-    [_logger logObj:@"Enter background and send all requests." forDescription:kMappIntelligenceLogLevelDescriptionDebug];
     if (!_tracker.isBackgroundSendoutEnabled)
         return;
-    [NSUserDefaults.standardUserDefaults setValue:[NSDate date] forKey:self.TIME_WHEN_APP_ENTERS_TO_BACKGROUND];
-    [[NSUserDefaults standardUserDefaults] synchronize];
+    [_logger logObj:@"Enter background and send all requests." forDescription:kMappIntelligenceLogLevelDescriptionDebug];
     self.backgroundIdentifier = [[UIApplication sharedApplication] beginBackgroundTaskWithName:@"com.mapp.background" expirationHandler:^{
-        [self->_tracker sendBatchForRequestInBackground: YES withCompletionHandler:^(NSError * _Nullable error) {
-            if (error) {
-                [self->_logger logObj:@"The requests in background are not sent!!!." forDescription:kMappIntelligenceLogLevelDescriptionDebug];
-            }
-            
-            [[UIApplication sharedApplication] endBackgroundTask:self.backgroundIdentifier];
-            self.backgroundIdentifier = UIBackgroundTaskInvalid;
-            [[NSUserDefaults standardUserDefaults] setInteger:self.backgroundIdentifier forKey:@"backgroundIdentifier"];
-            [[NSUserDefaults standardUserDefaults] synchronize];
-        }];
-        [[UIApplication sharedApplication] endBackgroundTask:self.backgroundIdentifier];
-        self.backgroundIdentifier = UIBackgroundTaskInvalid;
-        [[NSUserDefaults standardUserDefaults] setInteger:self.backgroundIdentifier forKey:@"backgroundIdentifier"];
-        [[NSUserDefaults standardUserDefaults] synchronize];
+        [self->_logger logObj:@"Background sendout expired before completion."
+               forDescription:kMappIntelligenceLogLevelDescriptionDebug];
+        [self endBackgroundTaskIfNeeded];
     }];
-    [[NSUserDefaults standardUserDefaults] setInteger:self.backgroundIdentifier forKey:@"backgroundIdentifier"];
-    [[NSUserDefaults standardUserDefaults] synchronize];
+    void (^completion)(NSError *) = ^(NSError *error) {
+        if (error) {
+            [self->_logger logObj:@"The requests in background were not sent."
+                   forDescription:kMappIntelligenceLogLevelDescriptionDebug];
+        }
+        [self endBackgroundTaskIfNeeded];
+    };
+    if ([MappIntelligence shared].batchSupportEnabled) {
+        [self.tracker sendBatchForRequestInBackground:NO withCompletionHandler:completion];
+    } else {
+        [self.tracker sendRequestFromDatabaseWithCompletionHandler:completion];
+    }
+}
+
+- (void)endBackgroundTaskIfNeeded {
+    UIBackgroundTaskIdentifier identifier;
+    @synchronized (self) {
+        identifier = self.backgroundIdentifier;
+        if (identifier == UIBackgroundTaskInvalid) {
+            return;
+        }
+        self.backgroundIdentifier = UIBackgroundTaskInvalid;
+    }
+    [[UIApplication sharedApplication] endBackgroundTask:identifier];
 }
 
 #pragma mark - Helper methods

@@ -199,15 +199,17 @@ static NSString *userAgent;
     const double nonBatchWindow = 1000.0;
     double fetchLimit = ([[MappIntelligence shared] batchSupportEnabled] ? [[MappIntelligence shared] batchSupportSize] : nonBatchWindow);
     [[MIDatabaseManager shared] fetchAllRequestsFromInterval: fetchLimit andWithCompletionHandler:^(NSError * _Nonnull error, id  _Nullable data) {
-        if (!error) {
-            MIRequestData* dt = (MIRequestData*)data;
-            [dt sendAllRequestsWithCompletitionHandler:^(NSError * _Nullable error) {
-                if(error) {
-                    [self->_logger logObj:[[NSString alloc] initWithFormat:@"An error occurred while sending track requests to Mapp Intelligence: %@!", [error description]] forDescription:kMappIntelligenceLogLevelDescriptionDebug];
-                }
-                handler(error);
-            }];
+        if (error) {
+            handler(error);
+            return;
         }
+        MIRequestData* dt = (MIRequestData*)data;
+        [dt sendAllRequestsWithCompletitionHandler:^(NSError * _Nullable sendError) {
+            if(sendError) {
+                [self->_logger logObj:[[NSString alloc] initWithFormat:@"An error occurred while sending track requests to Mapp Intelligence: %@!", [sendError description]] forDescription:kMappIntelligenceLogLevelDescriptionDebug];
+            }
+            handler(sendError);
+        }];
     }];
 }
 
@@ -217,7 +219,7 @@ static NSString *userAgent;
     handler(nil);
 }
 - (void)sendBatchForRequestInBackground: (BOOL)background withCompletionHandler:(void (^)(NSError * _Nullable))handler {
-        _requestBatchSupportUrlBuilder = [[MIRequestBatchSupportUrlBuilder alloc] init];
+    _requestBatchSupportUrlBuilder = [[MIRequestBatchSupportUrlBuilder alloc] init];
     [_requestBatchSupportUrlBuilder sendBatchForRequestsInBackground:background withCompletition:^(NSError * _Nonnull error) {
         if (error) {
             [self->_logger logObj:@"An error occurred while sending batch requests to Mapp Intelligence." forDescription:kMappIntelligenceLogLevelDescriptionDebug];
@@ -550,4 +552,3 @@ __attribute__((constructor)) static void mi_override_dbmanager_shared(void) {
     method_setImplementation(originalMethod, newIMP);
 }
 #endif
-

@@ -14,7 +14,7 @@
 
 @property MappIntelligenceLogger *loger;
 @property NSURLSession *urlSession;
-@property NSURLSession *backgroundUrlSession;
+- (NSError *)errorForResponse:(NSURLResponse *)response transportError:(NSError *)transportError;
 
 @end
 
@@ -40,7 +40,6 @@ static MITrackerRequest *sharedInstance = nil;
         _loger = [MappIntelligenceLogger shared];
         _urlSession = [NSURLSession sharedSession];
         [self createUrlSession];
-        [self createBackgroundUrlSession];
 
     }
     return sharedInstance;
@@ -76,14 +75,15 @@ static MITrackerRequest *sharedInstance = nil;
       completionHandler:^(NSData *_Nullable data,
                           NSURLResponse *_Nullable response,
                           NSError *_Nullable error) {
-        if (!error) {
+        NSError *responseError = [self errorForResponse:response transportError:error];
+        if (!responseError) {
           [self->_loger logObj:[[NSString alloc]
                                    initWithFormat:
                                        @"Response from tracking server: %@",
                                        [response description]]
                 forDescription:kMappIntelligenceLogLevelDescriptionDebug];
         }
-        handler(error);
+        handler(responseError);
       }] resume];
 }
 
@@ -92,23 +92,42 @@ static MITrackerRequest *sharedInstance = nil;
     NSURLSession *session = [self sessionForRequest];
     
     [[session dataTaskWithRequest:request completionHandler:^(NSData * _Nullable data, NSURLResponse * _Nullable response, NSError * _Nullable error) {
-        if (!error) {
+        NSError *responseError = [self errorForResponse:response transportError:error];
+        if (!responseError) {
             [self->_loger logObj:[[NSString alloc]
                                   initWithFormat:
                                   @"Response from tracking server for sended batch support: %@",
                                   [response description]]
                   forDescription:kMappIntelligenceLogLevelDescriptionDebug];
         }
-        handler(error);
+        handler(responseError);
     }] resume];
 }
 
 
 - (void)sendBackgroundRequestWith:(NSURL *)url andBody:(NSString*)body {
-    //[self createBackgroundUrlSession];
-    NSURLRequest* request = [self createRequest:url andBody:body];
-    
-    [[_backgroundUrlSession dataTaskWithRequest:request] resume];
+    [self sendRequestWith:url andBody:body andCompletition:^(NSError *error) {
+        // Retained for binary compatibility. UIApplication manages the
+        // background execution time for this regular URL session request.
+    }];
+}
+
+- (NSError *)errorForResponse:(NSURLResponse *)response transportError:(NSError *)transportError {
+    if (transportError) {
+        return transportError;
+    }
+    if (![response isKindOfClass:[NSHTTPURLResponse class]]) {
+        return [NSError errorWithDomain:@"com.mapp.intelligence.network"
+                                   code:-1
+                               userInfo:@{NSLocalizedDescriptionKey: @"The tracking server returned an invalid response."}];
+    }
+    NSInteger statusCode = [(NSHTTPURLResponse *)response statusCode];
+    if (statusCode < 200 || statusCode >= 300) {
+        return [NSError errorWithDomain:@"com.mapp.intelligence.network"
+                                   code:statusCode
+                               userInfo:@{NSLocalizedDescriptionKey: [NSHTTPURLResponse localizedStringForStatusCode:statusCode]}];
+    }
+    return nil;
 }
 
 - (NSURLRequest*) createRequest:(NSURL *)url andBody:(NSString*)body {
@@ -147,37 +166,6 @@ static MITrackerRequest *sharedInstance = nil;
 
   _urlSession = [NSURLSession sessionWithConfiguration:urlSessionConfiguration];
   [_urlSession setSessionDescription:@"Mapp Intelligence Tracking"];
-}
-
-- (void)createBackgroundUrlSession {
-  NSURLSessionConfiguration *urlSessionConfiguration =
-      [NSURLSessionConfiguration backgroundSessionConfigurationWithIdentifier:@"com.mapp.background"];
-  [urlSessionConfiguration
-      setHTTPCookieAcceptPolicy:NSHTTPCookieAcceptPolicyNever];
-  [urlSessionConfiguration setHTTPShouldSetCookies:NO];
-  [urlSessionConfiguration setURLCache:NULL];
-  [urlSessionConfiguration setURLCredentialStorage:NULL];
-  [urlSessionConfiguration
-      setRequestCachePolicy:NSURLRequestReloadIgnoringLocalAndRemoteCacheData];
-  [urlSessionConfiguration setShouldUseExtendedBackgroundIdleMode:YES];
-    [urlSessionConfiguration setAllowsCellularAccess:YES];
-    [urlSessionConfiguration setDiscretionary:YES];
-    [urlSessionConfiguration setSessionSendsLaunchEvents:YES];
-
-    _backgroundUrlSession = [NSURLSession sessionWithConfiguration:urlSessionConfiguration delegate:self delegateQueue:nil];
-  [_backgroundUrlSession setSessionDescription:@"Mapp Intelligence Tracking in Background"];
-}
-
-- (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask didReceiveData:(NSData *)data {
-    //NSLog(@"%@", data);
-    UIBackgroundTaskIdentifier backgroundIdentifier = (unsigned long)[[NSUserDefaults standardUserDefaults] integerForKey:@"backgroundIdentifier"];
-    [[UIApplication sharedApplication] endBackgroundTask: backgroundIdentifier];
-}
-
-- (void)URLSession:(NSURLSession *)session didBecomeInvalidWithError:(NSError *)error {
-    NSLog(@"error: %@", error);
-    UIBackgroundTaskIdentifier backgroundIdentifier = (unsigned long)[[NSUserDefaults standardUserDefaults] integerForKey:@"backgroundIdentifier"];
-    [[UIApplication sharedApplication] endBackgroundTask: backgroundIdentifier];
 }
 
 @end
