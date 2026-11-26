@@ -93,7 +93,8 @@ static int waiting_condition_key;
 @property MappIntelligenceLogger *logger;
 @property MITrackingEvent *event;
 @property MIRequestUrlBuilder *requestUrlBuilder;
-@property MIRequestBatchSupportUrlBuilder* requestBatchSupportUrlBuilder;
+@property NSMutableArray<void (^)(void)> *pendingBatchSends;
+@property BOOL batchSendInProgress;
 @property NSUserDefaults* defaults;
 @property BOOL isFirstEventOpen;
 @property BOOL isFirstEventOfSession;
@@ -218,15 +219,45 @@ static NSString *userAgent;
     //TODO: handle deletation error
     handler(nil);
 }
-- (void)sendBatchForRequestInBackground: (BOOL)background withCompletionHandler:(void (^)(NSError * _Nullable))handler {
-    _requestBatchSupportUrlBuilder = [[MIRequestBatchSupportUrlBuilder alloc] init];
-    [_requestBatchSupportUrlBuilder sendBatchForRequestsInBackground:background withCompletition:^(NSError * _Nonnull error) {
-        if (error) {
-            [self->_logger logObj:@"An error occurred while sending batch requests to Mapp Intelligence." forDescription:kMappIntelligenceLogLevelDescriptionDebug];
-            
+- (void)sendBatchForRequestInBackground:(BOOL)background withCompletionHandler:(void (^)(NSError * _Nullable))handler {
+    void (^send)(void) = ^{
+        MIRequestBatchSupportUrlBuilder *builder = [[MIRequestBatchSupportUrlBuilder alloc] init];
+        [builder sendBatchForRequestsInBackground:background withCompletition:^(NSError *error) {
+            if (error) {
+                [self->_logger logObj:@"An error occurred while sending batch requests to Mapp Intelligence." forDescription:kMappIntelligenceLogLevelDescriptionDebug];
+            }
+
+            void (^nextSend)(void) = nil;
+            @synchronized (self) {
+                [self.pendingBatchSends removeObjectAtIndex:0];
+                if (self.pendingBatchSends.count > 0) {
+                    nextSend = self.pendingBatchSends.firstObject;
+                } else {
+                    self.batchSendInProgress = NO;
+                }
+            }
+            handler(error);
+            if (nextSend) {
+                nextSend();
+            }
+        }];
+    };
+
+    BOOL shouldStart = NO;
+    @synchronized (self) {
+        if (!self.pendingBatchSends) {
+            self.pendingBatchSends = [NSMutableArray array];
         }
-        handler(error);
-    }];
+        [self.pendingBatchSends addObject:[send copy]];
+        if (!self.batchSendInProgress) {
+            self.batchSendInProgress = YES;
+            shouldStart = YES;
+        }
+    }
+    // Keep the next fetch behind the previous POST and database deletion.
+    if (shouldStart) {
+        send();
+    }
 }
 
 - (NSString *)generateEverId {

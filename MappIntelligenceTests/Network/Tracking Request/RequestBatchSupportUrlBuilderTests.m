@@ -11,6 +11,7 @@
 #import "MIRequestData.h"
 #import "MIDBRequest.h"
 #import "MIDatabaseManager.h"
+#import "MIDefaultTracker.h"
 #import "MITrackerRequest.h"
 #import <objc/runtime.h>
 
@@ -130,6 +131,44 @@ static IMP RequestBatchOriginalBackgroundIMP = NULL;
     MIDBRequest *request = [[MIDBRequest alloc] initWithParamters:queryItems andDomain:domain andTrackIds:trackIds];
     request.uniqueId = requestId;
     return request;
+}
+
+- (void)testOverlappingBatchSendsWaitForPreviousCompletion {
+    Method method = class_getInstanceMethod([MIRequestBatchSupportUrlBuilder class],
+                                            @selector(sendBatchForRequestsInBackground:withCompletition:));
+    IMP original = method_getImplementation(method);
+    NSMutableArray *sendCompletions = [NSMutableArray array];
+    NSMutableArray *results = [NSMutableArray array];
+    IMP stub = imp_implementationWithBlock(^(id builder, BOOL background, void (^completion)(NSError *)) {
+        [sendCompletions addObject:[completion copy]];
+    });
+    method_setImplementation(method, stub);
+
+    @try {
+        [[MIDefaultTracker sharedInstance] sendBatchForRequestInBackground:NO withCompletionHandler:^(NSError *error) {
+            [results addObject:error ?: [NSNull null]];
+        }];
+        [[MIDefaultTracker sharedInstance] sendBatchForRequestInBackground:NO withCompletionHandler:^(NSError *error) {
+            [results addObject:error ?: [NSNull null]];
+        }];
+
+        XCTAssertEqual(sendCompletions.count, 1);
+        XCTAssertEqual(results.count, 0);
+
+        NSError *failure = [NSError errorWithDomain:@"BatchTest" code:1 userInfo:nil];
+        void (^firstCompletion)(NSError *) = sendCompletions.firstObject;
+        firstCompletion(failure);
+        XCTAssertEqual(sendCompletions.count, 2);
+        XCTAssertEqualObjects(results.firstObject, failure);
+
+        void (^secondCompletion)(NSError *) = sendCompletions.lastObject;
+        secondCompletion(nil);
+        XCTAssertEqual(results.count, 2);
+        XCTAssertEqualObjects(results.lastObject, [NSNull null]);
+    } @finally {
+        method_setImplementation(method, original);
+        imp_removeBlock(stub);
+    }
 }
 
 - (void)testInitBuildsBaseUrl {
