@@ -62,7 +62,7 @@ static MappIntelligenceDefaultConfig *config = nil;
 }
 
 + (NSString *)version {
-  return @"5.1.1";
+  return @"5.1.2";
 }
 
 + (NSString *)getUrl {

@@ -6,7 +6,7 @@ import PackageDescription
 let package = Package(
     name: "MappIntelligence",
     platforms: [
-        .iOS(.v10)
+        .iOS(.v16)
     ],
     products: [
         .library(
