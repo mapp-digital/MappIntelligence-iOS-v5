@@ -189,6 +189,22 @@
     XCTAssertTrue([self.tracker shouldTrack:live atTime:60]);
 }
 
+- (void)testConcurrentIdenticalEventsAreFilteredAtomically {
+    MIMediaEvent *event = [self createEventWithDuration:@100 action:@"play"];
+    __block NSUInteger accepted = 0;
+    NSObject *countLock = [[NSObject alloc] init];
+
+    dispatch_apply(100, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t index) {
+        if ([self.tracker shouldTrack:event]) {
+            @synchronized (countLock) {
+                accepted++;
+            }
+        }
+    });
+
+    XCTAssertEqual(accepted, 1);
+}
+
 - (void)testInterveningPositionAndEofActions {
     MIMediaEvent *play = [self createEventWithDuration:@100 action:@"play"];
     MIMediaEvent *position = [self createEventWithDuration:@100 action:@"pos"];

@@ -27,7 +27,9 @@
 }
 
 - (BOOL)shouldTrack:(MIMediaEvent *)event {
-    return [self shouldTrack:event atTime:[NSProcessInfo processInfo].systemUptime];
+    @synchronized (self) {
+        return [self shouldTrack:event atTime:[NSProcessInfo processInfo].systemUptime];
+    }
 }
 
 // All decisions and state updates for a media event must happen atomically.
