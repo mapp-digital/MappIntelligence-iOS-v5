@@ -10,6 +10,12 @@
 #import "MIMediaTracker.h"
 #import "MIMediaEvent.h"
 #import "MIMediaParameters.h"
+#import "MappIntelligence.h"
+#import <math.h>
+
+@interface MIMediaTracker (Testing)
+- (BOOL)shouldTrack:(MIMediaEvent *)event atTime:(NSTimeInterval)time;
+@end
 
 @interface MIMediaTrackerTests : XCTestCase
 @property (nonatomic, strong) MIMediaTracker *tracker;
@@ -20,10 +26,14 @@
 - (void)setUp {
     [super setUp];
     self.tracker = [MIMediaTracker sharedInstance];
-    [self.tracker setValue:[[NSMutableDictionary alloc] init] forKey:@"lastTrackedTimeByKey"];
+    [self.tracker setValue:[NSMutableDictionary dictionary] forKey:@"mediaStates"];
+    [MappIntelligence shared].mediaOnDemandDeduplicationTime = 3;
+    [MappIntelligence shared].mediaLiveDeduplicationTime = 60;
 }
 
 - (void)tearDown {
+    [MappIntelligence shared].mediaOnDemandDeduplicationTime = 3;
+    [MappIntelligence shared].mediaLiveDeduplicationTime = 60;
     self.tracker = nil;
     [super tearDown];
 }
@@ -120,6 +130,86 @@
     [self.tracker shouldTrack:nonLiveStreamEvent1];
     BOOL shouldTrack = [self.tracker shouldTrack:nonLiveStreamEvent2];
     XCTAssertTrue(shouldTrack, @"Non-live stream events for different media names should be tracked even with the same action");
+}
+
+- (void)testConsecutiveActionsAndInterveningActions {
+    MIMediaEvent *play = [self createEventWithDuration:@100 action:@"play"];
+    MIMediaEvent *pause = [self createEventWithDuration:@100 action:@"pause"];
+    XCTAssertTrue([self.tracker shouldTrack:play atTime:0]);
+    XCTAssertFalse([self.tracker shouldTrack:play atTime:1]);
+    XCTAssertTrue([self.tracker shouldTrack:pause atTime:1.5]);
+    XCTAssertTrue([self.tracker shouldTrack:play atTime:2]);
+    XCTAssertFalse([self.tracker shouldTrack:play atTime:4.9]);
+    XCTAssertTrue([self.tracker shouldTrack:play atTime:5]);
+}
+
+- (void)testSeparateMediaAndConfigurableIntervals {
+    MIMediaEvent *first = [self createEventWithDuration:@100 action:@"play" name:@"first"];
+    MIMediaEvent *second = [self createEventWithDuration:@100 action:@"play" name:@"second"];
+    [MappIntelligence shared].mediaOnDemandDeduplicationTime = 2;
+    XCTAssertTrue([self.tracker shouldTrack:first atTime:0]);
+    XCTAssertTrue([self.tracker shouldTrack:second atTime:1]);
+    XCTAssertFalse([self.tracker shouldTrack:first atTime:1]);
+    XCTAssertTrue([self.tracker shouldTrack:first atTime:2]);
+    [MappIntelligence shared].mediaOnDemandDeduplicationTime = 0;
+    XCTAssertTrue([self.tracker shouldTrack:first atTime:2]);
+}
+
+- (void)testLiveDurationZeroAndIndependentLiveSetting {
+    MIMediaEvent *event = [self createEventWithDuration:@0 action:@"play"];
+    XCTAssertTrue([self.tracker shouldTrack:event atTime:0]);
+    XCTAssertFalse([self.tracker shouldTrack:event atTime:59]);
+    XCTAssertTrue([self.tracker shouldTrack:event atTime:60]);
+    MIMediaEvent *infinite = [self createEventWithDuration:@(INFINITY) action:@"play" name:@"infinite"];
+    NSPredicate *durationPredicate = [NSPredicate predicateWithBlock:^BOOL(NSURLQueryItem *item, NSDictionary *bindings) {
+        return [item.name isEqualToString:@"mt2"];
+    }];
+    NSURLQueryItem *durationItem = [[infinite.mediaParameters.asQueryItems filteredArrayUsingPredicate:durationPredicate] firstObject];
+    XCTAssertEqualObjects(durationItem.value, @"0");
+    XCTAssertTrue([self.tracker shouldTrack:infinite atTime:0]);
+    XCTAssertFalse([self.tracker shouldTrack:infinite atTime:59]);
+    [MappIntelligence shared].mediaLiveDeduplicationTime = 0;
+    XCTAssertTrue([self.tracker shouldTrack:event atTime:60]);
+}
+
+- (void)testPositionRateLimitAndInvalidEventsDoNotChangeState {
+    MIMediaEvent *position = [self createEventWithDuration:@100 action:@"pos"];
+    MIMediaEvent *other = [self createEventWithDuration:@100 action:@"pos" name:@"other"];
+    XCTAssertTrue([self.tracker shouldTrack:position atTime:0]);
+    XCTAssertFalse([self.tracker shouldTrack:position atTime:9]);
+    XCTAssertTrue([self.tracker shouldTrack:other atTime:9]);
+    position.mediaParameters.position = nil;
+    XCTAssertFalse([self.tracker shouldTrack:position atTime:10]);
+    position.mediaParameters.position = @1;
+    XCTAssertTrue([self.tracker shouldTrack:position atTime:10]);
+
+    MIMediaEvent *live = [self createEventWithDuration:@0 action:@"pos" name:@"live"];
+    XCTAssertTrue([self.tracker shouldTrack:live atTime:0]);
+    XCTAssertFalse([self.tracker shouldTrack:live atTime:59]);
+    XCTAssertTrue([self.tracker shouldTrack:live atTime:60]);
+}
+
+- (void)testInterveningPositionAndEofActions {
+    MIMediaEvent *play = [self createEventWithDuration:@100 action:@"play"];
+    MIMediaEvent *position = [self createEventWithDuration:@100 action:@"pos"];
+    MIMediaEvent *eof = [self createEventWithDuration:@100 action:@"eof"];
+    XCTAssertTrue([self.tracker shouldTrack:play atTime:0]);
+    XCTAssertTrue([self.tracker shouldTrack:position atTime:1]);
+    XCTAssertTrue([self.tracker shouldTrack:play atTime:2]);
+    XCTAssertTrue([self.tracker shouldTrack:eof atTime:2.1]);
+    XCTAssertTrue([self.tracker shouldTrack:play atTime:2.2]);
+    [MappIntelligence shared].mediaOnDemandDeduplicationTime = 0;
+    XCTAssertFalse([self.tracker shouldTrack:position atTime:2.3]);
+}
+
+- (void)testPositionLimitIsPerMedia {
+    MIMediaEvent *position = [self createEventWithDuration:@100 action:@"pos"];
+    for (NSUInteger index = 0; index < 60; index++) {
+        XCTAssertTrue([self.tracker shouldTrack:position atTime:index * 10]);
+    }
+    XCTAssertFalse([self.tracker shouldTrack:position atTime:600]);
+    MIMediaEvent *other = [self createEventWithDuration:@100 action:@"pos" name:@"other"];
+    XCTAssertTrue([self.tracker shouldTrack:other atTime:600]);
 }
 
 #pragma mark - Helper Methods

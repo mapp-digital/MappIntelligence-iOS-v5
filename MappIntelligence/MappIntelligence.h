@@ -44,6 +44,10 @@ typedef NS_ENUM(NSInteger, exceptionType) {
 @interface MappIntelligence : NSObject {
 }
 
+/// Minimum interval in seconds between consecutive identical on-demand media actions (default 3; 0 disables deduplication).
+@property (nonatomic, readwrite) NSTimeInterval mediaOnDemandDeduplicationTime;
+/// Minimum interval in seconds between consecutive identical live media actions (default 60; 0 disables deduplication).
+@property (nonatomic, readwrite) NSTimeInterval mediaLiveDeduplicationTime;
 @property (nonatomic, readwrite) NSTimeInterval requestInterval;
 @property (nonatomic, readwrite) logLevel logLevel;
 @property (nonatomic, readwrite) BOOL batchSupportEnabled;

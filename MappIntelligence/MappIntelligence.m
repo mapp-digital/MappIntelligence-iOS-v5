@@ -43,6 +43,8 @@ static MappIntelligenceDefaultConfig *config = nil;
     _logger = [MappIntelligenceLogger shared];
     _cachedLogLevel = none;
       _batchSupportSize = batchSupportSizeDefault;
+      _mediaOnDemandDeduplicationTime = 3;
+      _mediaLiveDeduplicationTime = 60;
 
   }
   return sharedInstance;

@@ -30,6 +30,21 @@ dependencies: [
     .package(url: "https://github.com/mapp-digital/MappIntelligence-iOS-v5.git", .upToNextMajor(from: "5.1.1"))
 ]
 
+# Media event filtering
+
+Configure the minimum interval between consecutive identical actions for the same media, in seconds:
+
+```swift
+MappIntelligence.shared()?.mediaOnDemandDeduplicationTime = 3
+MappIntelligence.shared()?.mediaLiveDeduplicationTime = 60
+```
+
+These are the defaults. Set either value to zero to disable deduplication for that media type. A different accepted action for the same media allows the next action through.
+
+A separate safeguard limits `pos` events to one per 10 seconds and 60 per media for on-demand content, or one per 60 seconds for live content. It cannot be configured. Counters are held in memory for the lifetime of the SDK process and are separate for each media name. A rejected event does not update the filter state.
+
+Media with a duration of zero, positive infinity, or no duration is treated as live. Use a positive finite duration for on-demand media.
+
 # OCLint
 
 We use Oclint from [OCLint](http://oclint.org). 
