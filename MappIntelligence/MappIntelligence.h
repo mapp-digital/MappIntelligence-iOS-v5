@@ -48,6 +48,10 @@ typedef NS_ENUM(NSInteger, exceptionType) {
 @property (nonatomic, readwrite) NSTimeInterval mediaOnDemandDeduplicationTime;
 /// Minimum interval in seconds between consecutive identical live media actions (default 60; 0 disables deduplication).
 @property (nonatomic, readwrite) NSTimeInterval mediaLiveDeduplicationTime;
+/// Overrides the deduplication intervals for one media name. Values are nonnegative seconds.
+- (void)setMediaDeduplicationTimesForMedia:(NSString *_Nonnull)name
+                                 onDemand:(NSTimeInterval)onDemand
+                                     live:(NSTimeInterval)live;
 @property (nonatomic, readwrite) NSTimeInterval requestInterval;
 @property (nonatomic, readwrite) logLevel logLevel;
 @property (nonatomic, readwrite) BOOL batchSupportEnabled;

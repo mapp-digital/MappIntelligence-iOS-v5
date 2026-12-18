@@ -15,6 +15,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (nullable instancetype)sharedInstance;
 -(BOOL) shouldTrack: (MIMediaEvent *) event;
+- (void)setDeduplicationTimesForMedia:(NSString *)name onDemand:(NSTimeInterval)onDemand live:(NSTimeInterval)live;
 
 @end
 

@@ -39,11 +39,17 @@ MappIntelligence.shared()?.mediaOnDemandDeduplicationTime = 3
 MappIntelligence.shared()?.mediaLiveDeduplicationTime = 60
 ```
 
-These are the defaults. Set either value to zero to disable deduplication for that media type. A different accepted action for the same media allows the next action through.
+These values are the defaults for every media name. Override both values for an individual media name:
 
-A separate safeguard limits `pos` events to one per 10 seconds and 60 per media for on-demand content, or one per 60 seconds for live content. It cannot be configured. Counters are held in memory for the lifetime of the SDK process and are separate for each media name. A rejected event does not update the filter state.
+```swift
+MappIntelligence.shared()?.setMediaDeduplicationTimes(forMedia: "video-1", onDemand: 2, live: 30)
+```
 
-Media with a duration of zero, positive infinity, or no duration is treated as live. Use a positive finite duration for on-demand media.
+Set either value to zero to disable deduplication for that media type. A different accepted action for the same media allows the next action through. Per-media settings are held in memory for the lifetime of the SDK process.
+
+A separate, non-configurable safeguard limits `pos` events per media. For on-demand content the interval is the duration divided by 60, with a minimum of 10 seconds. For live content it is 60 seconds. Rejected events do not update the filter state.
+
+Media with a duration of zero, a negative value, infinity, or no duration is treated as live. Use a positive finite duration for on-demand media.
 
 # OCLint
 

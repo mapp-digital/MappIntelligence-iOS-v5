@@ -218,14 +218,54 @@
     XCTAssertFalse([self.tracker shouldTrack:position atTime:2.3]);
 }
 
-- (void)testPositionLimitIsPerMedia {
-    MIMediaEvent *position = [self createEventWithDuration:@100 action:@"pos"];
-    for (NSUInteger index = 0; index < 60; index++) {
-        XCTAssertTrue([self.tracker shouldTrack:position atTime:index * 10]);
+- (void)testPositionIntervalsFollowDurationAndHaveNoCountCap {
+    NSArray *durations = @[@18000, @1800, @300];
+    NSArray *intervals = @[@300, @30, @10];
+    for (NSUInteger i = 0; i < durations.count; i++) {
+        MIMediaEvent *event = [self createEventWithDuration:durations[i] action:@"pos"
+                                                      name:[NSString stringWithFormat:@"media%lu", (unsigned long)i]];
+        NSTimeInterval interval = [intervals[i] doubleValue];
+        XCTAssertTrue([self.tracker shouldTrack:event atTime:0]);
+        XCTAssertFalse([self.tracker shouldTrack:event atTime:interval - 0.1]);
+        XCTAssertTrue([self.tracker shouldTrack:event atTime:interval]);
     }
-    XCTAssertFalse([self.tracker shouldTrack:position atTime:600]);
-    MIMediaEvent *other = [self createEventWithDuration:@100 action:@"pos" name:@"other"];
-    XCTAssertTrue([self.tracker shouldTrack:other atTime:600]);
+    MIMediaEvent *event = [self createEventWithDuration:@300 action:@"pos" name:@"replay"];
+    for (NSUInteger i = 0; i < 61; i++) {
+        XCTAssertTrue([self.tracker shouldTrack:event atTime:i * 10]);
+    }
+}
+
+- (void)testNonpositiveAndNullDurationsAreLive {
+    NSArray *durations = @[@0, @(-1), [NSNull null]];
+    for (NSUInteger i = 0; i < durations.count; i++) {
+        MIMediaEvent *event = [self createEventWithDuration:durations[i] action:@"pos"
+                                                      name:[NSString stringWithFormat:@"live%lu", (unsigned long)i]];
+        XCTAssertTrue([self.tracker shouldTrack:event atTime:0]);
+        XCTAssertFalse([self.tracker shouldTrack:event atTime:59]);
+        XCTAssertTrue([self.tracker shouldTrack:event atTime:60]);
+        NSPredicate *predicate = [NSPredicate predicateWithBlock:^BOOL(NSURLQueryItem *item, NSDictionary *bindings) {
+            return [item.name isEqualToString:@"mt2"];
+        }];
+        XCTAssertEqualObjects([[event.mediaParameters.asQueryItems filteredArrayUsingPredicate:predicate] firstObject].value, @"0");
+    }
+}
+
+- (void)testDeduplicationSettingsAreIndependentPerMedia {
+    [[MappIntelligence shared] setMediaDeduplicationTimesForMedia:@"first" onDemand:2 live:4];
+    [[MappIntelligence shared] setMediaDeduplicationTimesForMedia:@"second" onDemand:5 live:0];
+    MIMediaEvent *first = [self createEventWithDuration:@100 action:@"play" name:@"first"];
+    MIMediaEvent *second = [self createEventWithDuration:@100 action:@"play" name:@"second"];
+    XCTAssertTrue([self.tracker shouldTrack:first atTime:0]);
+    XCTAssertTrue([self.tracker shouldTrack:second atTime:0]);
+    XCTAssertTrue([self.tracker shouldTrack:first atTime:2]);
+    XCTAssertFalse([self.tracker shouldTrack:second atTime:2]);
+    XCTAssertTrue([self.tracker shouldTrack:second atTime:5]);
+    MIMediaEvent *firstLive = [self createEventWithDuration:@0 action:@"pause" name:@"first"];
+    MIMediaEvent *secondLive = [self createEventWithDuration:@0 action:@"pause" name:@"second"];
+    XCTAssertTrue([self.tracker shouldTrack:firstLive atTime:6]);
+    XCTAssertTrue([self.tracker shouldTrack:secondLive atTime:6]);
+    XCTAssertFalse([self.tracker shouldTrack:firstLive atTime:7]);
+    XCTAssertTrue([self.tracker shouldTrack:secondLive atTime:7]);
 }
 
 #pragma mark - Helper Methods

@@ -390,6 +390,10 @@ static MappIntelligenceDefaultConfig *config = nil;
     return [tracker trackWithEvent:event];
 }
 
+- (void)setMediaDeduplicationTimesForMedia:(NSString *)name onDemand:(NSTimeInterval)onDemand live:(NSTimeInterval)live {
+    [[MIMediaTracker sharedInstance] setDeduplicationTimesForMedia:name onDemand:onDemand live:live];
+}
+
 - (NSError *_Nullable) trackMedia:(MIMediaEvent *_Nonnull) event {
     if (![self isTrackingEnabled]) {
         return nil;

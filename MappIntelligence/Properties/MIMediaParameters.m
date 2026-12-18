@@ -67,7 +67,7 @@
     } else {
         [items addObject:[[NSURLQueryItem alloc] initWithName:@"mt1" value: [NSString stringWithFormat:@"%ld", (long)0]]];
     }
-    if (_duration && isfinite(_duration.doubleValue)) {
+    if ([_duration isKindOfClass:[NSNumber class]] && isfinite(_duration.doubleValue) && _duration.doubleValue > 0) {
         [items addObject:[[NSURLQueryItem alloc] initWithName:@"mt2" value: [NSString stringWithFormat:@"%@",_duration]]];
     } else {
         [items addObject:[[NSURLQueryItem alloc] initWithName:@"mt2" value: [NSString stringWithFormat:@"%ld",(long)0]]];
